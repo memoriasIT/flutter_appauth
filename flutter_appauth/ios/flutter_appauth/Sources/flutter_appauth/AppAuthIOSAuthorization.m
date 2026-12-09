@@ -1,8 +1,12 @@
 #import "AppAuthIOSAuthorization.h"
 
+static NSString *const NO_PRESENTING_VIEW_CONTROLLER_MESSAGE =
+    @"Unable to find a view controller to present from. This can happen when "
+    @"the app is not in the foreground.";
+
 @implementation AppAuthIOSAuthorization
 
-- (id<OIDExternalUserAgentSession>)
+- (nullable id<OIDExternalUserAgentSession>)
     performAuthorization:(OIDServiceConfiguration *)serviceConfiguration
                 clientId:(NSString *)clientId
             clientSecret:(NSString *)clientSecret
@@ -33,10 +37,19 @@
         codeChallengeMethod:OIDOAuthorizationRequestCodeChallengeMethodS256
        additionalParameters:additionalParameters];
   UIViewController *rootViewController = [self rootViewController];
+  id<OIDExternalUserAgent> agent =
+      [self userAgentWithViewController:rootViewController
+                      externalUserAgent:externalUserAgent];
+  if (!agent) {
+    [FlutterAppAuth
+        finishWithError:exchangeCode ? AUTHORIZE_AND_EXCHANGE_CODE_ERROR_CODE
+                                     : AUTHORIZE_ERROR_CODE
+                message:NO_PRESENTING_VIEW_CONTROLLER_MESSAGE
+                 result:result
+                  error:nil];
+    return nil;
+  }
   if (exchangeCode) {
-    id<OIDExternalUserAgent> agent =
-        [self userAgentWithViewController:rootViewController
-                        externalUserAgent:externalUserAgent];
     return [OIDAuthState
         authStateByPresentingAuthorizationRequest:request
                                 externalUserAgent:agent
@@ -66,9 +79,6 @@
                                            }
                                          }];
   } else {
-    id<OIDExternalUserAgent> agent =
-        [self userAgentWithViewController:rootViewController
-                        externalUserAgent:externalUserAgent];
     return [OIDAuthorizationService
         presentAuthorizationRequest:request
                   externalUserAgent:agent
@@ -110,7 +120,7 @@
   }
 }
 
-- (id<OIDExternalUserAgentSession>)
+- (nullable id<OIDExternalUserAgentSession>)
     performEndSessionRequest:(OIDServiceConfiguration *)serviceConfiguration
            requestParameters:(EndSessionRequestParameters *)requestParameters
                       result:(FlutterResult)result {
@@ -137,6 +147,13 @@
   id<OIDExternalUserAgent> externalUserAgent =
       [self userAgentWithViewController:rootViewController
                       externalUserAgent:requestParameters.externalUserAgent];
+  if (!externalUserAgent) {
+    [FlutterAppAuth finishWithError:END_SESSION_ERROR_CODE
+                            message:NO_PRESENTING_VIEW_CONTROLLER_MESSAGE
+                             result:result
+                              error:nil];
+    return nil;
+  }
 
   return [OIDAuthorizationService
       presentEndSessionRequest:endSessionRequest
@@ -162,9 +179,18 @@
                       }];
 }
 
-- (id<OIDExternalUserAgent>)
+// Returns nil when the user agent needs a view controller to present from but
+// none was found, instead of letting AppAuth assert on a nil view controller.
+- (nullable id<OIDExternalUserAgent>)
     userAgentWithViewController:(UIViewController *)rootViewController
               externalUserAgent:(NSNumber *)externalUserAgent {
+  NSInteger agent = [externalUserAgent integerValue];
+  BOOL usesCustomBrowser =
+      agent == CustomBrowserSafari || agent == CustomBrowserChrome ||
+      agent == CustomBrowserFirefox || agent == CustomBrowserOpera;
+  if (!rootViewController && !usesCustomBrowser) {
+    return nil;
+  }
   if ([externalUserAgent integerValue] == EphemeralASWebAuthenticationSession) {
     return [[OIDExternalUserAgentIOS alloc]
         initWithPresentingViewController:rootViewController
@@ -192,16 +218,45 @@
 
 - (UIViewController *)rootViewController {
   if (@available(iOS 13, *)) {
-    return [[UIApplication sharedApplication].windows
-               filteredArrayUsingPredicate:[NSPredicate
-                                               predicateWithBlock:^BOOL(
-                                                   id window,
-                                                   NSDictionary *bindings) {
-                                                 return [window isKeyWindow];
-                                               }]]
-        .firstObject.rootViewController;
+    // Prefer the key window, but don't rely on there being one: an app can
+    // have no key window, or one without a root view controller (e.g. a
+    // window created by another SDK). Fall back to any visible window with a
+    // root view controller, checking foreground scenes first.
+    NSArray<UIWindowScene *> *scenes = [self windowScenesByActivationState];
+    for (UIWindowScene *scene in scenes) {
+      for (UIWindow *window in scene.windows) {
+        if (window.isKeyWindow && !window.isHidden &&
+            window.rootViewController) {
+          return window.rootViewController;
+        }
+      }
+    }
+    for (UIWindowScene *scene in scenes) {
+      for (UIWindow *window in scene.windows) {
+        if (!window.isHidden && window.rootViewController) {
+          return window.rootViewController;
+        }
+      }
+    }
   }
   return [UIApplication sharedApplication].delegate.window.rootViewController;
+}
+
+- (NSArray<UIWindowScene *> *)
+    windowScenesByActivationState API_AVAILABLE(ios(13)) {
+  NSMutableArray<UIWindowScene *> *scenes = [NSMutableArray array];
+  for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+    if ([scene isKindOfClass:[UIWindowScene class]]) {
+      [scenes addObject:(UIWindowScene *)scene];
+    }
+  }
+  // UISceneActivationState values are ordered from foreground active (0)
+  // to background (2).
+  [scenes sortUsingComparator:^NSComparisonResult(UIWindowScene *a,
+                                                  UIWindowScene *b) {
+    return [@(a.activationState) compare:@(b.activationState)];
+  }];
+  return scenes;
 }
 
 @end

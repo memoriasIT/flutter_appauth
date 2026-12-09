@@ -1,3 +1,7 @@
+## [13.2.1]
+
+* [iOS] fixed a crash (`NSInternalInconsistencyException: presentingViewController cannot be nil on iOS 13`) when calling `authorize()`, `authorizeAndExchangeCode()` or `endSession()` while the app's key window had no root view controller, or no window was key. The plugin now falls back to another visible window of the app's foreground scene, and if there is none, the request fails with a `PlatformException` instead of crashing the app. The crash happened in release builds of apps using Swift Package Manager, where `NSAssert` isn't disabled
+
 ## [13.2.0]
 
 * [iOS][macOS] bumped AppAuth iOS SDK dependency to 3.1.0 for apps using Swift Package Manager. This version of the SDK is not published to CocoaPods, so apps using CocoaPods stay on 3.0.0
