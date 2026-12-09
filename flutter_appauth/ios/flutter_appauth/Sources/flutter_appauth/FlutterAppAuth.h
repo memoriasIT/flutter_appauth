@@ -72,7 +72,7 @@ typedef NS_ENUM(NSInteger, ExternalUserAgent) {
 
 @interface AppAuthAuthorization : NSObject
 
-- (id<OIDExternalUserAgentSession>)
+- (nullable id<OIDExternalUserAgentSession>)
     performAuthorization:(OIDServiceConfiguration *)serviceConfiguration
                 clientId:(NSString *)clientId
             clientSecret:(NSString *)clientSecret
@@ -84,7 +84,7 @@ typedef NS_ENUM(NSInteger, ExternalUserAgent) {
             exchangeCode:(BOOL)exchangeCode
                    nonce:(NSString *)nonce;
 
-- (id<OIDExternalUserAgentSession>)
+- (nullable id<OIDExternalUserAgentSession>)
     performEndSessionRequest:(OIDServiceConfiguration *)serviceConfiguration
            requestParameters:(EndSessionRequestParameters *)requestParameters
                       result:(FlutterResult)result;
